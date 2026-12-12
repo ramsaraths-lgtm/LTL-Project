@@ -16,7 +16,7 @@ import {
 type Exam = { id: string; name: string; subtitle: string; short: string; color: string; tint: string; icon: string }
 type Resource = { id: string; title: string; subtitle: string; description: string; color: string; tint: string; icon: typeof GraduationCap }
 type Subject = { name: string; description: string; icon: typeof BookOpen }
-type Page = 'welcome' | 'home' | 'exams' | 'subexams' | 'options' | 'subjects' | 'profile' | 'login' | 'admin' | 'about' | 'chat' | 'help' | 'ai' | 'leaderboard' | 'mistakes'
+type Page = 'welcome' | 'home' | 'premium' | 'exams' | 'subexams' | 'options' | 'subjects' | 'profile' | 'login' | 'admin' | 'about' | 'chat' | 'help' | 'ai' | 'leaderboard' | 'mistakes'
 
 type QuestionDraft = { question: string; options: [string, string, string, string]; answer: number; explanation: string }
 type ContentRow = { id: string; title: string; exam: string; subject: string; type: string; file_url: string; storage_path?: string; created_at?: string }
@@ -290,7 +290,7 @@ export default function App() {
   function goBack() {
     if (page === 'subjects') setPage('options')
     else if (page === 'options') setPage('exams')
-    else if (page === 'exams' || page === 'profile' || page === 'about' || page === 'help' || page === 'login' || page === 'admin' || page === 'ai' || page === 'chat' || page === 'leaderboard' || page === 'mistakes') setPage('home')
+    else if (page === 'exams' || page === 'profile' || page === 'about' || page === 'help' || page === 'login' || page === 'admin' || page === 'ai' || page === 'chat' || page === 'leaderboard' || page === 'mistakes' || page === 'premium') setPage('home')
     window.scrollTo(0, 0)
   }
   async function handleAuth() {
@@ -564,7 +564,7 @@ export default function App() {
       <div className="nav-inner">
         <button className="brand" onClick={goHome} aria-label="LTL home"><span className="brand-mark"><BookOpen size={21} strokeWidth={2.4} /></span><span className="brand-copy"><strong>LTL<span>.</span></strong><small>LIVE TO LEARN</small></span></button>
         <nav className={`nav-links ${menuOpen ? 'nav-links-open' : ''}`} aria-label="Main navigation">
-          {user && <><button className={`nav-link ${page === 'home' ? 'active' : ''}`} onClick={goHome}>Home</button><button className={`nav-link ${page === 'exams' || page === 'subexams' || page === 'options' || page === 'subjects' ? 'active' : ''}`} onClick={openExams}>Explore exams</button><button className={`nav-link ${page === 'ai' ? 'active' : ''}`} onClick={() => { setPage('ai'); setMenuOpen(false) }}>AI Tutor</button><button className={`nav-link ${page === 'chat' ? 'active' : ''}`} onClick={() => { setPage('chat'); setMenuOpen(false); window.scrollTo(0, 0) }}>Chat</button><button className={`nav-link ${page === 'leaderboard' ? 'active' : ''}`} onClick={() => { setPage('leaderboard'); setMenuOpen(false); window.scrollTo(0, 0) }}>Leaderboard</button><button className={`nav-link ${page === 'mistakes' ? 'active' : ''}`} onClick={() => { setPage('mistakes'); setMenuOpen(false); window.scrollTo(0, 0) }}>Mistake Notebook</button>{isAdmin && <button className={`nav-link nav-admin-link ${page === 'admin' ? 'active' : ''}`} onClick={() => { setPage('admin'); setMenuOpen(false); window.scrollTo(0, 0) }}>Admin panel</button>}</>}
+          {user && <><button className={`nav-link ${page === 'home' ? 'active' : ''}`} onClick={goHome}>Home</button><button className={`nav-link ${page === 'exams' || page === 'subexams' || page === 'options' || page === 'subjects' ? 'active' : ''}`} onClick={openExams}>Explore exams</button><button className={`nav-link ${page === 'ai' ? 'active' : ''}`} onClick={() => { setPage('ai'); setMenuOpen(false) }}>AI Tutor</button><button className={`nav-link ${page === 'chat' ? 'active' : ''}`} onClick={() => { setPage('chat'); setMenuOpen(false); window.scrollTo(0, 0) }}>Chat</button><button className={`nav-link ${page === 'leaderboard' ? 'active' : ''}`} onClick={() => { setPage('leaderboard'); setMenuOpen(false); window.scrollTo(0, 0) }}>Leaderboard</button><button className={`nav-link ${page === 'premium' ? 'active' : ''}`} onClick={() => { setPage('premium'); setMenuOpen(false); window.scrollTo(0, 0) }}>Premium</button>{isAdmin && <button className={`nav-link nav-admin-link ${page === 'admin' ? 'active' : ''}`} onClick={() => { setPage('admin'); setMenuOpen(false); window.scrollTo(0, 0) }}>Admin panel</button>}</>}
         </nav>
         <div className="nav-right">{user ? <button className="profile-button" onClick={() => { setPage('profile'); setMenuOpen(false); window.scrollTo(0, 0) }}><span className="profile-avatar">{avatarUrl?<img src={avatarUrl} alt="" />:<UserRound size={17}/>}</span><span>{user.email?.split('@')[0] || 'Profile'}</span></button> : <button className="profile-button nav-signin-button" onClick={() => { setPage('login'); setMenuOpen(false); window.scrollTo(0, 0) }}><span className="profile-avatar"><LogIn size={17} /></span><span>Sign in</span></button>}<button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close menu' : 'Open menu'}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button></div>
       </div>
@@ -604,6 +604,7 @@ export default function App() {
     {page === 'ai' && user && <main className="inner-page"><button className="back-button" onClick={goBack}><ArrowLeft size={17}/> Back</button><div className="page-title-block"><span className="eyebrow section-eyebrow">SMART STUDY SUPPORT</span><h1>AI Doubt Solver</h1><p>Ask questions from any competitive-exam subject and get a step-by-step explanation.</p></div><AiDoubtSolver supabase={supabase} user={user} exam={activeExamLabel || 'TNPSC / RRB / SSC'} subject={selectedSubject || 'General studies'}/></main>}
 
 
+    {page === 'premium' && <PremiumPage onMistakes={() => setPage('mistakes')} />}
     {page === 'mistakes' && user && supabase && <MistakeNotebook supabase={supabase} user={user} />}
     {page === 'chat' && <ChatPage supabase={supabase} user={user} isAdmin={isAdmin} />}
 
@@ -613,12 +614,37 @@ export default function App() {
 
     {cropSource && <div className="crop-modal-backdrop" role="presentation"><section className="crop-modal" role="dialog" aria-modal="true" aria-labelledby="crop-title"><div className="crop-modal-head"><div><span className="eyebrow section-eyebrow">PROFILE PHOTO</span><h2 id="crop-title">Crop your picture</h2></div><button className="icon-button" type="button" onClick={()=>setCropSource(null)} aria-label="Cancel crop"><X size={19}/></button></div><div className="avatar-crop-window"><img src={cropSource} alt="Selected profile crop preview" style={{transform:`scale(${cropZoom})`}}/></div><label className="profile-field crop-zoom-control"><span>Zoom</span><input type="range" min="1" max="3" step="0.05" value={cropZoom} onChange={e=>setCropZoom(Number(e.target.value))}/></label><p className="muted-line">Move the zoom slider to frame your face inside the square. The centre area will be saved.</p><div className="crop-modal-actions"><button className="outline-button" type="button" onClick={()=>setCropSource(null)}>Cancel</button><button className="primary-button" type="button" disabled={avatarBusy} onClick={()=>void saveCroppedAvatar()}>{avatarBusy?<LoaderCircle className="spin" size={16}/>:<CheckCircle2 size={16}/>} Save cropped photo</button></div></section></div>}
 
+    {user && !['welcome','login'].includes(page) && <nav className="ltl-bottom-nav" aria-label="Primary navigation">
+      <button className={page==='home'?'active':''} onClick={goHome}><Home size={20}/><span>Home</span></button>
+      <button className={page==='ai'?'active':''} onClick={()=>setPage('ai')}><Bot size={20}/><span>AI Tutor</span></button>
+      <button className={page==='premium'?'active':''} onClick={()=>setPage('premium')}><BadgeCheck size={20}/><span>Premium</span></button>
+      <button className={page==='chat'?'active':''} onClick={()=>setPage('chat')}><Users size={20}/><span>Chat</span></button>
+      <button className={page==='profile'?'active':''} onClick={()=>setPage('profile')}><UserRound size={20}/><span>Profile</span></button>
+    </nav>}
     <footer className="footer" id="page-help"><button className="brand footer-brand" onClick={goHome} aria-label="LTL home"><span className="brand-mark"><BookOpen size={19} strokeWidth={2.4} /></span><span className="brand-copy"><strong>LTL<span>.</span></strong><small>LIVE TO LEARN</small></span></button><p>Learn today. Lead tomorrow. <button className="footer-about-link" onClick={()=>setPage('about')}>About LTL</button> · <button className="footer-about-link" onClick={()=>setPage('help')}>Help Centre</button></p><span className="copyright">© {new Date().getFullYear()} LTL · Made for learners</span></footer>
   </div>
 }
 
 
+
+function PremiumPage({onMistakes}:{onMistakes:()=>void}) {
+ return <main className="inner-page premium-page">
+  <div className="premium-hero"><span className="eyebrow">LTL PREMIUM</span><h1>Learn without limits.</h1><p>Unlock focused preparation tools and make every study session count.</p></div>
+  <div className="premium-feature-grid">
+   <article><span>📘</span><h3>Mistake Notebook</h3><p>Review incorrect and unanswered scheduled-test questions with your selected and correct answers.</p><button className="outline-button" onClick={onMistakes}>Open Mistake Notebook</button></article>
+   <article><span>📝</span><h3>Full Mock Tests</h3><p>Practice with structured tests and review your performance.</p></article>
+   <article><span>📚</span><h3>Premium Study Material</h3><p>Access additional revision resources as they become available.</p></article>
+   <article><span>📊</span><h3>Learning Analytics</h3><p>Track your preparation and identify areas to improve.</p></article>
+  </div>
+  <p className="premium-note">Membership plans and secure online payments will be enabled after payment gateway setup.</p>
+ </main>
+}
+
 function MistakeNotebook({supabase,user}:{supabase:SupabaseClient;user:User}) {
+ const [premium,setPremium]=useState(false); const [entitlementLoading,setEntitlementLoading]=useState(true);
+ useEffect(()=>{let live=true;(async()=>{const {data,error}=await supabase.from('ltl_user_entitlements').select('id').eq('user_id',user.id).eq('status','active').or('product_type.eq.membership,product_type.eq.all_access').or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).limit(1);if(live){setPremium(!error && !!data?.length);setEntitlementLoading(false)}})();return()=>{live=false}},[supabase,user.id]);
+ if(entitlementLoading) return <main className="inner-page"><p>Checking Premium access…</p></main>;
+ if(!premium) return <main className="inner-page premium-locked"><div className="lock-card"><LockKeyhole size={34}/><h1>Premium feature</h1><p>Mistake Notebook is available to active LTL Premium members.</p><p>Upgrade from the Premium tab to unlock this feature.</p></div></main>;
  const [rows,setRows]=useState<any[]>([]); const [busy,setBusy]=useState(true); const [filter,setFilter]=useState('All');
  useEffect(()=>{let live=true; (async()=>{const {data,error}=await supabase.from('ltl_mistake_notebook').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(500);if(live){setRows(error?[]:(data||[]));setBusy(false)}})();return()=>{live=false}},[supabase,user.id]);
  const visible=filter==='All'?rows:rows.filter(r=>r.exam===filter);

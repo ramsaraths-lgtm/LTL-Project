@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import {
   ArrowLeft, Ban, Check, CheckCheck, Copy, Globe, Info, LoaderCircle, LockKeyhole, LogOut, ImagePlus,
-  MessageCircle, Plus, RefreshCw, Search, Send, Trash2, UserPlus, Users, X,
+  MessageCircle, Plus, RefreshCw, Search, Send, Trash2, UserPlus, Users, X, Pencil, Forward,
 } from 'lucide-react'
 
 export type ChatPageProps = { supabase: SupabaseClient | null; user: User | null; isAdmin: boolean }
@@ -11,15 +11,15 @@ export type ChatPageProps = { supabase: SupabaseClient | null; user: User | null
 type Profile = { id: string; full_name: string | null; role?: string | null; avatar_path?: string | null }
 type GroupRow = {
   id: string; name: string; description: string; visibility: 'public' | 'private'; created_by: string
-  created_at: string; role: string; member_count: number; unread: number; last_message_at: string | null
+  created_at: string; role: string; avatar_path?: string | null; member_count: number; unread: number; last_message_at: string | null
 }
 type DmRow = { other_id: string; last_body: string | null; last_at: string | null; unread: number }
 type DiscoverRow = { id: string; name: string; description: string; member_count: number; is_member: boolean; created_at: string }
-type ChatMsg = { id: string; sender_id: string; body: string; image_path?: string | null; created_at: string; read_at?: string | null }
+type ChatMsg = { id: string; sender_id: string; body: string; image_path?: string | null; created_at: string; read_at?: string | null; forwarded_from?: string | null }
 type DmRequest = { id: string; sender_id: string; recipient_id: string; status: 'pending'|'accepted'|'declined'|'cancelled'; created_at: string }
 type Conv = { kind: 'dm' | 'group'; id: string }
 type Tab = 'chats' | 'groups' | 'discover' | 'people' | 'requests'
-type ListItem = { key: string; kind: 'dm' | 'group'; id: string; title: string; sub: string; at: string; unread: number; online: boolean; icon: 'dm' | 'public' | 'private' }
+type ListItem = { key: string; kind: 'dm' | 'group'; id: string; title: string; sub: string; at: string; unread: number; online: boolean; icon: 'dm' | 'public' | 'private'; avatar?: string }
 
 const friendly = (message: string) => {
   if (/row-level security|permission denied/i.test(message)) return 'Not allowed. You may be blocked, suspended, or no longer a member.'
@@ -62,6 +62,10 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
   const [imageUrls, setImageUrls] = useState<Record<string,string>>({})
   const imageInputRef = useRef<HTMLInputElement|null>(null)
   const [sending, setSending] = useState(false)
+  const [messageMenu,setMessageMenu]=useState<ChatMsg|null>(null)
+  const [forwarding,setForwarding]=useState<ChatMsg|null>(null)
+  const [forwardBusy,setForwardBusy]=useState(false)
+  const pressTimer=useRef<number|undefined>(undefined)
   const [showCreate, setShowCreate] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const [joinCode, setJoinCode] = useState('')
@@ -91,7 +95,12 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
     const firstError = g.error ?? d.error ?? b.error
     if (firstError) setError(friendly(firstError.message))
     else setError('')
-    if (!g.error) setGroups(((g.data ?? []) as GroupRow[]).map(row => ({ ...row, member_count: Number(row.member_count), unread: Number(row.unread) })))
+    if (!g.error) {
+      const baseGroups=((g.data ?? []) as GroupRow[]).map(row => ({ ...row, member_count: Number(row.member_count), unread: Number(row.unread) }))
+      const ids=baseGroups.map(row=>row.id)
+      if(ids.length){const avatars=await supabase.from('ltl_chat_groups').select('id,avatar_path').in('id',ids);const paths=new Map((avatars.data??[]).map((x:any)=>[x.id,x.avatar_path]));setGroups(baseGroups.map(row=>({...row,avatar_path:paths.get(row.id)??null})))}
+      else setGroups(baseGroups)
+    }
     if (!d.error) setDms(((d.data ?? []) as DmRow[]).map(row => ({ ...row, unread: Number(row.unread) })))
     if (!b.error) setBlocked(new Set(((b.data ?? []) as { blocked_id: string }[]).map(row => row.blocked_id)))
     setBanned(Boolean(ban.data))
@@ -241,6 +250,36 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
     void loadOverview()
   }
 
+  async function editMessage(message:ChatMsg) {
+    if(!supabase || message.sender_id!==uid || !active) return
+    const next=window.prompt('Edit your message',message.body)
+    if(next===null) return
+    if(!next.trim()) { setNotice('Message cannot be empty.'); return }
+    const table=active.kind==='dm'?'ltl_direct_messages':'ltl_group_messages'
+    const {error:e}=await supabase.from(table).update({body:next.trim()}).eq('id',message.id).eq('sender_id',uid)
+    if(e) setNotice(friendly(e.message))
+    else setMessages(rows=>rows.map(row=>row.id===message.id?{...row,body:next.trim()}:row))
+    setMessageMenu(null)
+  }
+  async function deleteMessage(message:ChatMsg) {
+    if(!supabase || message.sender_id!==uid || !active || !window.confirm('Delete this message?')) return
+    const table=active.kind==='dm'?'ltl_direct_messages':'ltl_group_messages'
+    const {error:e}=await supabase.from(table).delete().eq('id',message.id).eq('sender_id',uid)
+    if(e) setNotice(friendly(e.message))
+    else setMessages(rows=>rows.filter(row=>row.id!==message.id))
+    setMessageMenu(null)
+  }
+  async function forwardMessage(target:Conv) {
+    if(!supabase || !uid || !forwarding) return
+    setForwardBusy(true)
+    const body=`↪ Forwarded: ${forwarding.body}`
+    const table=target.kind==='dm'?'ltl_direct_messages':'ltl_group_messages'
+    const payload=target.kind==='dm'?{sender_id:uid,recipient_id:target.id,body,image_path:forwarding.image_path||null}:{group_id:target.id,sender_id:uid,body,image_path:forwarding.image_path||null}
+    const {error:e}=await supabase.from(table).insert(payload as any)
+    if(e) setNotice(friendly(e.message)); else setNotice('Message forwarded successfully.')
+    setForwardBusy(false);setForwarding(null);setMessageMenu(null);void loadOverview()
+  }
+
   async function sendImage(file?: File) {
     if (!file || !supabase || !uid || !active) return
     if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) { setNotice('Choose an image smaller than 5 MB.'); return }
@@ -327,7 +366,7 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
     }))
     groups.forEach(g => list.push({
       key: `group:${g.id}`, kind: 'group', id: g.id, title: g.name, sub: `${g.member_count} member${g.member_count === 1 ? '' : 's'}`,
-      at: g.last_message_at ?? g.created_at, unread: g.unread, online: false, icon: g.visibility,
+      at: g.last_message_at ?? g.created_at, unread: g.unread, online: false, icon: g.visibility, avatar: g.avatar_path ? supabase?.storage.from('ltl-group-avatars').getPublicUrl(g.avatar_path).data.publicUrl + '?v=' + encodeURIComponent(g.avatar_path) : undefined,
     }))
     return list.sort((a, b) => b.at.localeCompare(a.at))
   }, [dms, groups, nameOf, online])
@@ -399,7 +438,7 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
         {!active ? <div className="chat-placeholder"><MessageCircle size={42} /><h2>Select a chat</h2><p>Pick a conversation, search for a learner, or join a group to start chatting.</p></div> : <>
           <header className="chat-head">
             <button className="icon-button chat-back" aria-label="Back to chats" onClick={() => setActive(null)}><ArrowLeft size={18} /></button>
-            <span className="chat-avatar">{active.kind === 'dm' ? initials(activeTitle) : activeGroup?.visibility === 'private' ? <LockKeyhole size={17} /> : <Users size={17} />}{active.kind === 'dm' && online.has(active.id) && <i className="chat-dot" />}</span>
+            <span className="chat-avatar">{active.kind === 'dm' ? initials(activeTitle) : activeGroup?.avatar_path ? <img src={supabase?.storage.from('ltl-group-avatars').getPublicUrl(activeGroup.avatar_path).data.publicUrl+'?v='+encodeURIComponent(activeGroup.avatar_path)} alt="Group"/> : activeGroup?.visibility === 'private' ? <LockKeyhole size={17} /> : <Users size={17} />}{active.kind === 'dm' && online.has(active.id) && <i className="chat-dot" />}</span>
             <div className="chat-head-copy"><strong>{activeTitle}</strong>
               <small>{active.kind === 'dm' ? (online.has(active.id) ? 'Online' : 'Offline') : activeGroup ? `${activeGroup.visibility === 'public' ? 'Public' : 'Private'} group · ${activeGroup.member_count} members` : ''}</small></div>
             {active.kind === 'dm'
@@ -417,10 +456,10 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
                 const newDay = i === 0 || dayLabel(messages[i - 1].created_at) !== dayLabel(m.created_at)
                 return <div key={m.id}>
                   {newDay && <div className="chat-day"><span>{dayLabel(m.created_at)}</span></div>}
-                  <div className={`chat-msg ${mine ? 'mine' : ''}`}>
+                  <div className={`chat-msg ${mine ? 'mine' : ''}`} onContextMenu={e=>{if(mine){e.preventDefault();setMessageMenu(m)}}} onTouchStart={()=>{if(mine){pressTimer.current=window.setTimeout(()=>setMessageMenu(m),550)}}} onTouchEnd={()=>{if(pressTimer.current)window.clearTimeout(pressTimer.current)}} onTouchMove={()=>{if(pressTimer.current)window.clearTimeout(pressTimer.current)}}>
                     <div className="chat-bubble">
                       {active.kind === 'group' && !mine && <b className="chat-sender">{nameOf(m.sender_id)}</b>}
-                      {m.image_path && imageUrls[m.id] && <a className="chat-image-link" href={imageUrls[m.id]} target="_blank" rel="noreferrer"><img className="chat-image-attachment" src={imageUrls[m.id]} alt="Image attachment" loading="lazy"/></a>}{m.body.trim() && m.body !== '📷 Image' && <span className="chat-text">{m.body}</span>}
+                      {m.image_path && imageUrls[m.id] && <a className="chat-image-link" href={imageUrls[m.id]} target="_blank" rel="noreferrer"><img className="chat-image-attachment" src={imageUrls[m.id]} alt="Image attachment" loading="lazy"/></a>}{m.body.startsWith('↪ Forwarded: ') && <small className="forwarded-label">Forwarded</small>}{m.body.trim() && m.body !== '📷 Image' && <span className="chat-text">{m.body.startsWith('↪ Forwarded: ')?m.body.slice(13):m.body}</span>}
                       <small className="chat-meta">{timeOf(m.created_at)}{mine && active.kind === 'dm' && (m.read_at ? <CheckCheck size={14} className="chat-read" aria-label="Read" /> : <Check size={14} aria-label="Sent" />)}</small>
                     </div>
                   </div>
@@ -442,13 +481,26 @@ export default function ChatPage({ supabase, user, isAdmin }: ChatPageProps) {
       </section>
     </div>
 
+    {messageMenu && <div className="chat-action-backdrop" onClick={()=>setMessageMenu(null)}><div className="chat-action-menu" onClick={e=>e.stopPropagation()}>
+      <button onClick={()=>void editMessage(messageMenu)}><Pencil size={16}/> Edit message</button>
+      <button onClick={()=>{setForwarding(messageMenu);setMessageMenu(null)}}><Forward size={16}/> Forward message</button>
+      <button className="danger" onClick={()=>void deleteMessage(messageMenu)}><Trash2 size={16}/> Delete message</button>
+    </div></div>}
+    {forwarding && <div className="chat-modal-backdrop" role="dialog" aria-modal="true" onClick={()=>setForwarding(null)}><div className="chat-modal" onClick={e=>e.stopPropagation()}>
+      <div className="chat-modal-head"><h2>Forward message</h2><button className="icon-button" onClick={()=>setForwarding(null)}><X size={18}/></button></div>
+      <p className="chat-hint">Choose a direct chat or group.</p>
+      <div className="forward-target-list">
+       {dms.map(d=><button key={'d'+d.other_id} onClick={()=>void forwardMessage({kind:'dm',id:d.other_id})} disabled={forwardBusy}><span>{nameOf(d.other_id)}</span><small>Direct chat</small></button>)}
+       {groups.map(g=><button key={'g'+g.id} onClick={()=>void forwardMessage({kind:'group',id:g.id})} disabled={forwardBusy}><span>{g.name}</span><small>{g.visibility} group</small></button>)}
+      </div>{forwardBusy&&<p>Forwarding…</p>}
+    </div></div>}
     {showCreate && <CreateGroupModal people={people.filter(p => p.id !== uid)} onClose={() => setShowCreate(false)} onCreate={createGroup} />}
   </main>
 }
 
 function ChatRow({ item, selected, onOpen }: { item: ListItem; selected: boolean; onOpen: () => void }) {
   return <button className={`chat-row ${selected ? 'selected' : ''}`} onClick={onOpen}>
-    <span className="chat-avatar">{item.icon === 'dm' ? initials(item.title) : item.icon === 'private' ? <LockKeyhole size={17} /> : <Globe size={17} />}{item.online && <i className="chat-dot" />}</span>
+    <span className="chat-avatar">{item.avatar ? <img src={item.avatar} alt="Group"/> : item.icon === 'dm' ? initials(item.title) : item.icon === 'private' ? <LockKeyhole size={17} /> : <Globe size={17} />}{item.online && <i className="chat-dot" />}</span>
     <span className="chat-row-copy"><strong>{item.title}</strong><small>{item.sub || (item.kind === 'dm' ? 'Say hello' : '')}</small></span>
     <span className="chat-row-side">{item.at && <small>{dayLabel(item.at) === 'Today' ? timeOf(item.at) : dayLabel(item.at)}</small>}{item.unread > 0 && <span className="chat-badge">{item.unread > 99 ? '99+' : item.unread}</span>}</span>
   </button>
